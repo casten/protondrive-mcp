@@ -1,0 +1,26 @@
+{
+  "name": "protondrive-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Proton Drive with per-folder agent permissions (.mcp-perm)",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "protondrive-mcp": "dist/src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "allow": {
+    "list": true,
+    "see": true,
+    "read": true,
+    "create": true,
+    "write": false,
+    "delete": { "files": false, "directories": "none" }
+  },
+  "tools": {
+    "pd_create_folder": false
+  }
+}
