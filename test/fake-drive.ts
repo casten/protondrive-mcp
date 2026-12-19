@@ -3,11 +3,11 @@ import { DriveError, type Drive, type Entry } from '../src/backend.js';
 /** In-memory Drive. Keys ending in "/" are folders. */
 export class FakeDrive implements Drive {
   files = new Map<string, Buffer>();
-  folders = new Set<string>(['/my-files']);
+  folders = new Set<string>(['/drive']);
 
   constructor(tree: Record<string, string | object> = {}) {
     for (const [key, value] of Object.entries(tree)) {
-      const path = `/my-files/${key.replace(/\/$/, '')}`;
+      const path = `/drive/${key.replace(/\/$/, '')}`;
       const parts = path.split('/');
       for (let i = 3; i < parts.length; i++) this.folders.add(parts.slice(0, i).join('/'));
       if (key.endsWith('/')) this.folders.add(path);

@@ -1,7 +1,8 @@
 /** Strict validation of Drive paths, so a path cannot reach a folder other than the one it spells. */
-import { PERM_FILE } from './permissions.js';
+export const PERM_FILE = '.mcp-perm';
 
-export const ROOT = '/my-files';
+/** What the agent sees. The backend maps it to the real Drive folder. */
+export const ROOT = '/drive';
 
 /** The Proton CLI treats a segment of this shape as a node ID and jumps straight to that node. */
 const NODE_UID = /^([a-zA-Z0-9=_-]{88,108}|[a-zA-Z0-9_-]{22})~([a-zA-Z0-9=_-]{88,108}|[a-zA-Z0-9_-]{22})$/;
@@ -23,7 +24,7 @@ export function isReservedName(name: string): boolean {
   return name.toLowerCase() === PERM_FILE;
 }
 
-/** Returns the segments below /my-files; an empty array is /my-files itself. */
+/** Returns the segments below the root; an empty array is the root itself. */
 export function parsePath(path: string): string[] {
   const trimmed = path.length > 1 ? path.replace(/\/$/, '') : path;
   const [empty, root, ...segments] = trimmed.split('/');
@@ -32,7 +33,8 @@ export function parsePath(path: string): string[] {
   }
   for (const segment of segments) {
     if (!isAddressableName(segment)) throw new PathError(`Invalid path segment in "${path}"`);
-    if (isReservedName(segment)) throw new PathError(`${PERM_FILE} is not accessible to agents`);
+    // Deliberately vague: agents are not told which names the server keeps for itself.
+    if (isReservedName(segment)) throw new PathError('That name is not allowed');
   }
   return segments;
 }

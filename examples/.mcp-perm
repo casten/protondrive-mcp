@@ -9,6 +9,11 @@
     "delete": { "files": false, "directories": "none" }
   },
   "tools": {
-    "pd_create_folder": false
+    "create_folder": false
+  },
+  "rules": {
+    "secrets": { "allow": { "list": false, "see": false, "read": false, "create": false } },
+    "todo.txt": { "allow": { "write": true } },
+    "Reports/final.pdf": { "allow": { "read": false } }
   }
 }

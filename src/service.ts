@@ -2,13 +2,15 @@
 import { DriveError, type Drive, type Entry } from './backend.js';
 import { joinPath, parsePath, ROOT } from './paths.js';
 import {
-  applyPermFile,
+  applyPatch,
   denyAll,
+  descend,
   parsePermFile,
   PERM_FILE,
   PermFileError,
   toolEnabled,
   type Effective,
+  type Rule,
   type ToolName,
 } from './permissions.js';
 
@@ -19,16 +21,18 @@ export class AccessError extends Error {}
 interface Folder {
   path: string;
   perms: Effective;
+  /** Path rules from this folder and above that name something deeper. */
+  rules: Rule[];
   entries: Entry[];
+  /** Set when this folder's rules could not be applied, which denies everything in it. */
+  invalid?: boolean;
 }
 
 interface Lookup {
-  /** The deepest folder that exists along the requested path. */
+  /** The deepest folder reached along the requested path. */
   folder: Folder;
-  /** False when part of the requested folder path does not exist. */
-  complete: boolean;
-  /** Set when a .mcp-perm on the way could not be applied. */
-  problem?: string;
+  /** How many of the requested segments led to it. */
+  depth: number;
 }
 
 const denied = (action: string, path: string) =>
@@ -49,51 +53,64 @@ export class Service {
     return result;
   }
 
-  /** Lists a folder and layers its .mcp-perm over the inherited rights. */
-  private async open(path: string, inherited: Effective): Promise<Folder & { problem?: string }> {
+  /** Lists a folder and layers its .mcp-perm over what it was handed from above. */
+  private async open(path: string, inherited: { perms: Effective; rules: Rule[] }): Promise<Folder> {
+    const { perms, rules } = inherited;
     const entries = await this.drive.list(path);
     const permFiles = entries.filter((e) => e.name === PERM_FILE);
-    if (permFiles.length === 0) return { path, perms: inherited, entries };
+    if (permFiles.length === 0) return { path, perms, rules, entries };
 
     try {
       const [file] = permFiles;
       if (permFiles.length > 1 || file!.type !== 'file') throw new PermFileError('must be a single file');
       const data = await this.drive.readFile(`${path}/${PERM_FILE}`, MAX_PERM_BYTES);
-      const perms = applyPermFile(inherited, parsePermFile(data.toString('utf8')));
-      return { path, perms, entries };
+      const own = parsePermFile(data.toString('utf8'));
+      return { path, perms: applyPatch(perms, own), rules: [...rules, ...own.rules], entries };
     } catch (error) {
       if (!(error instanceof PermFileError)) throw error;
-      return { path, perms: denyAll(), entries, problem: `Invalid ${path}/${PERM_FILE}: ${error.message}` };
+      // The reason is for the person running the server, not for the agent.
+      console.error(`Invalid ${path}/${PERM_FILE}: ${error.message}`);
+      return { path, perms: denyAll(), rules: [], entries, invalid: true };
     }
   }
 
   /**
-   * Walks from /my-files to the folder, applying each .mcp-perm in turn. An invalid file
-   * stops the walk with everything denied, so nothing below it can grant access again.
+   * Walks from the root to the folder, applying each .mcp-perm and path rule in turn. An invalid
+   * file stops the walk with everything denied, so nothing below it can grant access again.
    */
   private async lookup(segments: readonly string[]): Promise<Lookup> {
-    let folder = await this.open(ROOT, denyAll());
+    let folder = await this.open(ROOT, { perms: denyAll(), rules: [] });
     for (const [i, name] of segments.entries()) {
-      if (folder.problem) return { folder, complete: false, problem: folder.problem };
+      if (folder.invalid) break;
       const matches = folder.entries.filter((e) => e.name === name);
-      if (matches.length !== 1 || matches[0]!.type !== 'folder') return { folder, complete: false };
-      folder = await this.open(joinPath(segments.slice(0, i + 1)), folder.perms);
+      if (matches.length !== 1 || matches[0]!.type !== 'folder') return { folder, depth: i };
+      folder = await this.open(joinPath(segments.slice(0, i + 1)), descend(folder.perms, folder.rules, name));
     }
-    return { folder, complete: true, problem: folder.problem };
+    return { folder, depth: segments.length };
   }
 
-  /** The folder at `segments`, provided it exists and its rules enable the tool. */
-  private async folderFor(tool: ToolName, segments: readonly string[], action: string): Promise<Folder> {
-    const { folder, complete, problem } = await this.lookup(segments);
+  /** The folder at `segments`, provided it exists. */
+  private async folderAt(segments: readonly string[], action: string): Promise<Folder> {
+    const { folder, depth } = await this.lookup(segments);
     const path = joinPath(segments);
-    if (problem) throw new AccessError(problem);
-    if (!complete) {
-      // Only say "not found" to an agent that could have listed the parent and seen that for itself.
-      if (folder.perms.list) throw new DriveError(`Folder not found: ${path}`);
+    if (folder.invalid) throw new AccessError(`Permission denied: ${action} is not allowed at ${path}`);
+    if (depth < segments.length) {
+      // Only say "not found" to an agent that could have seen that for itself in a listing.
+      if (descend(folder.perms, folder.rules, segments[depth]!).perms.list) {
+        throw new DriveError(`Folder not found: ${path}`);
+      }
       throw denied(action, path);
     }
-    if (!toolEnabled(folder.perms, tool)) throw denied(`the ${tool} tool`, path);
     return folder;
+  }
+
+  /** An item and the rights on it, which may differ from those of the folder holding it. */
+  private async target(tool: ToolName, parent: readonly string[], name: string, action: string) {
+    const folder = await this.folderAt(parent, action);
+    const { perms, rules } = descend(folder.perms, folder.rules, name);
+    const path = joinPath([...parent, name]);
+    if (!toolEnabled(perms, tool)) throw denied(`the ${tool} tool`, path);
+    return { folder, path, perms, rules };
   }
 
   private find(folder: Folder, name: string): Entry | undefined {
@@ -116,26 +133,32 @@ export class Service {
   getPermissions(path: string) {
     return this.serial(async () => {
       const segments = parsePath(path);
-      // Missing folders report what they would inherit, so this does not reveal what exists.
-      const { folder, problem } = await this.lookup(segments);
-      return { path: joinPath(segments), permissions: folder.perms, ...(problem ? { problem } : {}) };
+      // Below the last real folder only path rules apply, whether or not anything is there.
+      const { folder, depth } = await this.lookup(segments);
+      let at = { perms: folder.perms, rules: folder.rules };
+      for (const name of segments.slice(depth)) at = descend(at.perms, at.rules, name);
+      return { path: joinPath(segments), permissions: at.perms };
     });
   }
 
   listDirectory(path: string) {
     return this.serial(async () => {
-      const segments = parsePath(path);
-      const folder = await this.folderFor('pd_list_directory', segments, 'listing');
-      const { list, see } = folder.perms;
-      if (!list && !see) throw denied('listing', folder.path);
+      const folder = await this.folderAt(parsePath(path), 'listing');
+      if (!toolEnabled(folder.perms, 'list_directory')) throw denied('the list_directory tool', folder.path);
       const entries = folder.entries
-        .filter((e) => e.name.toLowerCase() !== PERM_FILE && (e.type === 'folder' ? list : see))
+        .filter((e) => {
+          if (e.name.toLowerCase() === PERM_FILE) return false;
+          const { perms } = descend(folder.perms, folder.rules, e.name);
+          return e.type === 'folder' ? perms.list : perms.see;
+        })
         .map(({ name, type, size, modified, addressable }) => ({
           name,
           type,
           ...(type === 'file' ? { size, modified } : {}),
           ...(addressable ? {} : { inaccessible: true }),
         }));
+      // A rule can make single items visible in a folder that is otherwise closed.
+      if (!folder.perms.list && !folder.perms.see && entries.length === 0) throw denied('listing', folder.path);
       return { path: folder.path, entries };
     });
   }
@@ -143,32 +166,33 @@ export class Service {
   stat(path: string) {
     return this.serial(async () => {
       const segments = parsePath(path);
-      if (segments.length === 0) {
-        const root = await this.folderFor('pd_stat', [], 'seeing');
+      const name = segments.pop();
+      if (name === undefined) {
+        const root = await this.folderAt([], 'seeing');
+        if (!toolEnabled(root.perms, 'stat')) throw denied('the stat tool', ROOT);
         if (!root.perms.list) throw denied('listing', ROOT);
         return { path: ROOT, type: 'folder' as const };
       }
-      const name = segments.pop()!;
-      const folder = await this.folderFor('pd_stat', segments, 'seeing');
-      if (!folder.perms.list && !folder.perms.see) throw denied('seeing', path);
+      const { folder, path: full, perms } = await this.target('stat', segments, name, 'seeing');
+      if (!perms.list && !perms.see) throw denied('seeing', full);
       const entry = this.find(folder, name);
       // Items the agent may not see look the same as items that do not exist.
-      if (!entry || !(entry.type === 'folder' ? folder.perms.list : folder.perms.see)) {
-        throw new DriveError(`Not found or not visible: ${path}`);
+      if (!entry || !(entry.type === 'folder' ? perms.list : perms.see)) {
+        throw new DriveError(`Not found or not visible: ${full}`);
       }
-      return { path, type: entry.type, size: entry.size, modified: entry.modified };
+      return { path: full, type: entry.type, size: entry.size, modified: entry.modified };
     });
   }
 
   readFile(path: string) {
     return this.serial(async () => {
       const { parent, name } = this.split(path, 'read');
-      const folder = await this.folderFor('pd_read_file', parent, 'reading');
-      if (!folder.perms.read) throw denied('reading', path);
+      const { folder, path: full, perms } = await this.target('read_file', parent, name, 'reading');
+      if (!perms.read) throw denied('reading', full);
       const entry = this.find(folder, name);
-      if (!entry || entry.type !== 'file') throw new DriveError(`File not found: ${path}`);
+      if (!entry || entry.type !== 'file') throw new DriveError(`File not found: ${full}`);
       if ((entry.size ?? 0) > this.maxBytes) throw new DriveError(`File is larger than the ${this.maxBytes} byte limit`);
-      return this.drive.readFile(joinPath([...parent, name]), this.maxBytes);
+      return this.drive.readFile(full, this.maxBytes);
     });
   }
 
@@ -176,9 +200,9 @@ export class Service {
     return this.serial(async () => {
       this.checkSize(data);
       const { parent, name } = this.split(path, 'create');
-      const folder = await this.folderFor('pd_create_file', parent, 'creating');
-      if (!folder.perms.create) throw denied('creating', path);
-      if (this.find(folder, name)) throw new DriveError(`Already exists: ${path}`);
+      const { folder, path: full, perms } = await this.target('create_file', parent, name, 'creating');
+      if (!perms.create) throw denied('creating', full);
+      if (this.find(folder, name)) throw new DriveError(`Already exists: ${full}`);
       await this.drive.createFile(folder.path, name, data);
     });
   }
@@ -187,9 +211,9 @@ export class Service {
     return this.serial(async () => {
       this.checkSize(data);
       const { parent, name } = this.split(path, 'write');
-      const folder = await this.folderFor('pd_write_file', parent, 'writing');
-      if (!folder.perms.write) throw denied('writing', path);
-      if (this.find(folder, name)?.type !== 'file') throw new DriveError(`File not found: ${path}`);
+      const { folder, path: full, perms } = await this.target('write_file', parent, name, 'writing');
+      if (!perms.write) throw denied('writing', full);
+      if (this.find(folder, name)?.type !== 'file') throw new DriveError(`File not found: ${full}`);
       await this.drive.writeFile(folder.path, name, data);
     });
   }
@@ -197,9 +221,9 @@ export class Service {
   createFolder(path: string) {
     return this.serial(async () => {
       const { parent, name } = this.split(path, 'create');
-      const folder = await this.folderFor('pd_create_folder', parent, 'creating');
-      if (!folder.perms.create) throw denied('creating', path);
-      if (this.find(folder, name)) throw new DriveError(`Already exists: ${path}`);
+      const { folder, path: full, perms } = await this.target('create_folder', parent, name, 'creating');
+      if (!perms.create) throw denied('creating', full);
+      if (this.find(folder, name)) throw new DriveError(`Already exists: ${full}`);
       await this.drive.createFolder(folder.path, name);
     });
   }
@@ -207,35 +231,34 @@ export class Service {
   delete(path: string, recursive: boolean) {
     return this.serial(async () => {
       const { parent, name } = this.split(path, 'delete');
-      const folder = await this.folderFor('pd_delete', parent, 'deleting');
-      const { files, directories } = folder.perms.delete;
-      if (!files && directories === 'none') throw denied('deleting', path);
+      const { folder, path: full, perms, rules } = await this.target('delete', parent, name, 'deleting');
+      const { files, directories } = perms.delete;
+      if (!files && directories === 'none') throw denied('deleting', full);
       const entry = this.find(folder, name);
-      if (!entry) throw new DriveError(`Not found: ${path}`);
-      const target = joinPath([...parent, name]);
+      if (!entry) throw new DriveError(`Not found: ${full}`);
 
       if (entry.type === 'file') {
-        if (!files) throw denied('deleting files', path);
+        if (!files) throw denied('deleting files', full);
       } else {
-        // Both the containing folder and the folder itself must allow removing it.
-        if (directories === 'none') throw denied('deleting folders', path);
-        const own = await this.open(target, folder.perms);
-        this.checkRemovable(own, path);
+        // Both the rights on the folder from above and its own .mcp-perm must allow removing it.
+        if (directories === 'none') throw denied('deleting folders', full);
+        const own = await this.open(full, { perms, rules });
+        this.checkRemovable(own, full);
         if (own.entries.length > 0) {
           if (directories !== 'recursive' || own.perms.delete.directories !== 'recursive') {
-            throw denied('deleting a folder that is not empty', path);
+            throw denied('deleting a folder that is not empty', full);
           }
-          if (!recursive) throw new DriveError(`${path} is not empty; pass recursive: true to trash its contents`);
-          await this.checkTree(own, path);
+          if (!recursive) throw new DriveError(`${full} is not empty; pass recursive: true to trash its contents`);
+          await this.checkTree(own, full);
         }
       }
-      await this.drive.trash(target);
-      return { trashed: target };
+      await this.drive.trash(full);
+      return { trashed: full };
     });
   }
 
-  private checkRemovable(folder: Folder & { problem?: string }, requested: string): void {
-    if (folder.problem || !toolEnabled(folder.perms, 'pd_delete') || folder.perms.delete.directories === 'none') {
+  private checkRemovable(folder: Folder, requested: string): void {
+    if (folder.invalid || !toolEnabled(folder.perms, 'delete') || folder.perms.delete.directories === 'none') {
       throw denied('deleting folders', requested);
     }
   }
@@ -245,14 +268,17 @@ export class Service {
     const blocked = new AccessError(`Permission denied: something inside ${requested} may not be deleted`);
     if (folder.perms.delete.directories !== 'recursive') throw blocked;
     for (const entry of folder.entries) {
+      if (entry.name === PERM_FILE && entry.type === 'file') continue;
+      const inner = descend(folder.perms, folder.rules, entry.name);
+      if (!toolEnabled(inner.perms, 'delete')) throw blocked;
       if (entry.type === 'file') {
-        if (!folder.perms.delete.files && entry.name !== PERM_FILE) throw blocked;
+        if (!inner.perms.delete.files) throw blocked;
         continue;
       }
       // A folder that cannot be opened cannot be checked for its own rules.
-      if (!entry.addressable) throw blocked;
-      const child = await this.open(`${folder.path}/${entry.name}`, folder.perms);
-      if (child.problem || !toolEnabled(child.perms, 'pd_delete')) throw blocked;
+      if (!entry.addressable || inner.perms.delete.directories !== 'recursive') throw blocked;
+      const child = await this.open(`${folder.path}/${entry.name}`, inner);
+      if (child.invalid || !toolEnabled(child.perms, 'delete')) throw blocked;
       await this.checkTree(child, requested);
     }
   }

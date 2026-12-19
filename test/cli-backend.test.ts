@@ -34,7 +34,7 @@ test('list parses node JSON and passes paths after "--"', async () => {
       { uid: 'u2', type: 'file', name: { ok: false }, activeRevision: { claimedSize: 3 } },
     ]),
   );
-  const entries = await cli.list('/my-files');
+  const entries = await cli.list('/drive');
   assert.deepEqual(
     entries.map((e) => [e.name, e.type, e.addressable]),
     [['d', 'folder', true], ['u2', 'file', false]],
@@ -44,14 +44,19 @@ test('list parses node JSON and passes paths after "--"', async () => {
 
 test('createFile never replaces, and reports a skipped upload', async () => {
   const { cli, argv } = await drive('{"transferredItems":0,"skippedItems":1,"failedItems":0}\n');
-  await assert.rejects(cli.createFile('/my-files', '-n.txt', Buffer.from('x')), /already taken/);
+  await assert.rejects(cli.createFile('/drive', '-n.txt', Buffer.from('x')), /already taken/);
   const args = await argv();
   assert.equal(args[args.indexOf('--file-conflict-strategy') + 1], 'skip');
   assert.ok(!args.includes('replace'));
-  await assert.rejects(cli.createFile('/my-files', 'a*.txt', Buffer.from('x')), /cannot be uploaded/);
+  await assert.rejects(cli.createFile('/drive', 'a*.txt', Buffer.from('x')), /not supported/);
 });
 
 test('trash treats a per-item failure as an error', async () => {
   const { cli } = await drive('[\n{"uid":"u","ok":false}\n]\n');
-  await assert.rejects(cli.trash('/my-files/x'), /did not move/);
+  await assert.rejects(cli.trash('/drive/x'), /not moved to trash/);
+});
+
+test('failures do not tell the agent what is behind the server', async () => {
+  const cli = new CliDrive({ binary: join(dir, 'missing-proton-drive'), stateDir: await mkdtemp(join(dir, 'state-')), timeoutMs: 1000 });
+  await assert.rejects(cli.list('/drive'), (error: Error) => !/proton|cli|my-files/i.test(error.message));
 });

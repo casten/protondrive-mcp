@@ -5,10 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { DriveError, type Drive, type Entry } from './backend.js';
-import { isAddressableName } from './paths.js';
+import { isAddressableName, ROOT } from './paths.js';
 
 /** The CLI expands local upload paths containing these as glob patterns. */
 const GLOB_CHARS = /[*?[{]/;
+
+const REMOTE_ROOT = '/my-files';
+const remote = (path: string) => REMOTE_ROOT + path.slice(ROOT.length);
+
+/** The detail goes to the server's log; the agent only learns that the operation failed. */
+function failure(message: string, detail: string): DriveError {
+  console.error(`${message}: ${detail}`);
+  return new DriveError(message);
+}
 
 export interface CliOptions {
   binary: string;
@@ -52,10 +61,10 @@ export class CliDrive implements Drive {
         (error, stdout, stderr) => {
           if (!error) return resolve(stdout);
           if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            return reject(new DriveError(`Proton Drive CLI not found: ${this.options.binary}`));
+            return reject(failure('The file service is unavailable', `CLI not found: ${this.options.binary}`));
           }
           const detail = (stderr || stdout).trim().slice(-500) || error.message;
-          reject(new DriveError(`Proton Drive CLI ${command} failed: ${detail}`));
+          reject(failure('The file operation failed', `${command}: ${detail}`));
         },
       );
       child.stdin?.end();
@@ -79,7 +88,7 @@ export class CliDrive implements Drive {
     try {
       return JSON.parse(text);
     } catch {
-      throw new DriveError(`Unexpected output from Proton Drive CLI ${command}`);
+      throw failure('The file operation failed', `unexpected output from ${command}`);
     }
   }
 
@@ -93,17 +102,17 @@ export class CliDrive implements Drive {
   }
 
   async list(folder: string): Promise<Entry[]> {
-    const nodes = this.parse('list', await this.run('list', [], [folder]));
-    if (!Array.isArray(nodes)) throw new DriveError('Unexpected output from Proton Drive CLI list');
+    const nodes = this.parse('list', await this.run('list', [], [remote(folder)]));
+    if (!Array.isArray(nodes)) throw failure('The file operation failed', 'unexpected output from list');
     return nodes.map(toEntry);
   }
 
   async readFile(path: string, maxBytes: number): Promise<Buffer> {
     return this.withTempDir(async (dir) => {
-      await this.run('download', [], [path, dir]);
+      await this.run('download', [], [remote(path), dir]);
       const [file, ...others] = await readdir(dir);
       if (!file || others.length > 0) {
-        throw new DriveError('Nothing downloadable at that path (Proton Docs and Sheets cannot be downloaded)');
+        throw new DriveError('Nothing downloadable at that path (online documents cannot be downloaded)');
       }
       const info = await stat(join(dir, file));
       if (!info.isFile()) throw new DriveError('Not a regular file');
@@ -114,7 +123,7 @@ export class CliDrive implements Drive {
 
   private async upload(folder: string, name: string, data: Buffer, strategy: 'skip' | 'create-new-revision') {
     if (GLOB_CHARS.test(name)) {
-      throw new DriveError('File names containing * ? [ or { cannot be uploaded through the Proton CLI');
+      throw new DriveError('File names containing * ? [ or { are not supported');
     }
     return this.withTempDir(async (dir) => {
       const local = join(dir, name);
@@ -122,7 +131,7 @@ export class CliDrive implements Drive {
       const output = await this.run(
         'upload',
         ['--file-conflict-strategy', strategy, '--folder-conflict-strategy', 'skip', '--skip-thumbnails'],
-        [local, folder],
+        [local, remote(folder)],
       );
       const summary = this.parse('upload', output.trim().split('\n').at(-1) ?? '');
       if (summary.failedItems !== 0) throw new DriveError('Upload failed');
@@ -141,14 +150,14 @@ export class CliDrive implements Drive {
   }
 
   async createFolder(folder: string, name: string): Promise<void> {
-    await this.run('create-folder', [], [folder, name]);
+    await this.run('create-folder', [], [remote(folder), name]);
   }
 
   async trash(path: string): Promise<void> {
-    const results = this.parse('trash', await this.run('trash', [], [path]));
+    const results = this.parse('trash', await this.run('trash', [], [remote(path)]));
     // The CLI exits 0 even when an individual item fails.
     if (!Array.isArray(results) || results.length !== 1 || results[0]?.ok !== true) {
-      throw new DriveError('Proton Drive did not move the item to trash');
+      throw new DriveError('The item was not moved to trash');
     }
   }
 }
