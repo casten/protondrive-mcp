@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="assets/logo.svg" width="180" alt="A pug in sunglasses and a suit standing guard in front of a manila folder">
-</p>
+<img src="assets/logo.svg" align="right" width="180" alt="A pug in sunglasses and a suit standing guard in front of a manila folder">
 
 # protondrive-mcp
 
