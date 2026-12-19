@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" width="180" alt="A pug in sunglasses and a suit standing guard in front of a manila folder">
+</p>
+
 # protondrive-mcp
 
 An [MCP](https://modelcontextprotocol.io) server that lets an agent work with files in Proton Drive,

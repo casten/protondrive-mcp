@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Bouncer pug guarding a folder">
+  <rect width="256" height="256" rx="48" fill="#e8f3ff"/>
+  
+  <!-- manila folder behind the dog -->
+  <path d="M33 42a10 10 0 0 1 10-10h14l10 14h146a10 10 0 0 1 10 10v120a10 10 0 0 1-10 10H43a10 10 0 0 1-10-10z" fill="#e0b455"/>
+  <rect x="44" y="56" width="168" height="40" rx="3" fill="#ffffff"/>
+  <rect x="50" y="62" width="14" height="3" rx="1.5" fill="#cbd5e1"/>
+  <rect x="196" y="62" width="10" height="3" rx="1.5" fill="#cbd5e1"/>
+  <path d="M33 72h190v104a10 10 0 0 1-10 10H43a10 10 0 0 1-10-10z" fill="#f2d68a"/>
+  <!-- body -->
+  <rect x="80" y="144" width="96" height="102" rx="22" fill="#1f2937"/>
+  <rect x="108" y="130" width="40" height="30" rx="12" fill="#fbe9cc"/>
+  <path d="M104 146h48l-24 42z" fill="#fff"/>
+  <path d="M124 160h8l4 10-8 22-8-22z" fill="#0b0f19"/>
+  <!-- arms -->
+  <rect x="70" y="164" width="28" height="60" rx="14" fill="#1f2937"/>
+  <circle cx="84" cy="228" r="13" fill="#fbe9cc"/>
+  <path d="M164 162L178 180L208 148L194 132Z" fill="#1f2937"/>
+  <circle cx="201" cy="140" r="14" fill="#1f2937"/>
+  <!-- raised paw: stop -->
+  <circle cx="205" cy="124" r="19" fill="#fbe9cc"/>
+  <circle cx="205" cy="128" r="8" fill="#e0b98a"/>
+  <circle cx="196" cy="116" r="4" fill="#e0b98a"/><circle cx="205" cy="112" r="4" fill="#e0b98a"/><circle cx="214" cy="116" r="4" fill="#e0b98a"/>
+  <!-- head -->
+  <ellipse cx="128" cy="108" rx="48" ry="42" fill="#fbe9cc" stroke="#d2a971" stroke-width="2.5"/>
+  <!-- folded ears -->
+  <path d="M92 66C72 68 62 88 66 106C82 102 98 92 104 78Z" fill="#6b4a35"/>
+  <path d="M164 66C184 68 194 88 190 106C174 102 158 92 152 78Z" fill="#6b4a35"/>
+  <!-- forehead wrinkles -->
+  <path d="M110 70q18-7 36 0M106 78q22-8 44 0" fill="none" stroke="#d9b27c" stroke-width="3" stroke-linecap="round"/>
+  <!-- black mask and nose -->
+  <ellipse cx="128" cy="128" rx="30" ry="22" fill="#3a2b22"/>
+  <ellipse cx="128" cy="119" rx="12" ry="7.5" fill="#0b0f19"/>
+  <ellipse cx="124" cy="117" rx="4" ry="2" fill="#475569"/>
+  <path d="M121 138Q128 158 135 138Z" fill="#f472b6"/>
+  <path d="M128 126v10m-12 2q12 5 24 0" fill="none" stroke="#6b7280" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- sunglasses -->
+  <rect x="85" y="88" width="36" height="22" rx="9" fill="#0b0f19"/>
+  <rect x="135" y="88" width="36" height="22" rx="9" fill="#0b0f19"/>
+  <path d="M121 96h14" stroke="#0b0f19" stroke-width="4"/>
+  <path d="M92 94h10M142 94h10" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+  <!-- wireless earpiece in his right ear (viewer's left) -->
+  <rect x="73.5" y="101" width="5" height="13" rx="2.5" fill="#0b0f19" stroke="#4b5563" stroke-width="1"/>
+  <ellipse cx="76" cy="98" rx="4.5" ry="6" fill="#0b0f19" stroke="#4b5563" stroke-width="1"/>
+  <circle cx="76" cy="96" r="1.5" fill="#ef4444"/>
+</svg>
