@@ -2,6 +2,7 @@
   "name": "protondrive-mcp",
   "version": "0.1.0",
   "description": "MCP server for Proton Drive with per-folder agent permissions (.mcp-perm)",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "bin": {

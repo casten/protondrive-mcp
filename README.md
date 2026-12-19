@@ -150,7 +150,8 @@ server's log (run `claude --debug`). The file name must be exactly `.mcp-perm`; 
 - A non-empty folder needs `"recursive"` on both, plus `recursive: true` in the call. Every folder
   inside must also allow it, and `delete.files` wherever there are files. One protected subfolder
   blocks the whole delete.
-- A folder containing its own `.mcp-perm` does not count as empty.
+- A folder containing a `.mcp-perm`, at any depth, cannot be deleted through the server, so a
+  recursive delete can never remove one. Delete such folders in Proton Drive itself.
 
 ## Tools
 
@@ -210,3 +211,7 @@ the agent's account has no other way to become root or that user.
 ```sh
 npm test
 ```
+
+## License
+
+[MIT](LICENSE)

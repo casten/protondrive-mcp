@@ -267,8 +267,9 @@ export class Service {
   private async checkTree(folder: Folder, requested: string): Promise<void> {
     const blocked = new AccessError(`Permission denied: something inside ${requested} may not be deleted`);
     if (folder.perms.delete.directories !== 'recursive') throw blocked;
+    // Permission files are never trashed along with a folder, so a recursive delete cannot remove them.
+    if (folder.entries.some((e) => e.name.toLowerCase() === PERM_FILE)) throw blocked;
     for (const entry of folder.entries) {
-      if (entry.name === PERM_FILE && entry.type === 'file') continue;
       const inner = descend(folder.perms, folder.rules, entry.name);
       if (!toolEnabled(inner.perms, 'delete')) throw blocked;
       if (entry.type === 'file') {

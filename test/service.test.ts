@@ -94,6 +94,26 @@ test('delete modes: none, empty, recursive', async () => {
   assert.equal(drive.files.has('/drive/a/full/f'), false);
 });
 
+test('a recursive delete never removes a permission file', async () => {
+  const blocked = (e: Error) => /Permission denied/.test(e.message) && !e.message.includes('mcp');
+  const { service, drive } = setup({
+    '.mcp-perm': perm({ delete: recursive }),
+    'own/.mcp-perm': perm({ delete: recursive }),
+    'own/f': '1',
+    'deep/x/.mcp-perm': perm({ delete: recursive }),
+    'deep/x/f': '1',
+    'only/.mcp-perm': perm({ delete: recursive }),
+    'plain/f': '1',
+  });
+  for (const dir of ['own', 'deep', 'only']) {
+    await assert.rejects(service.delete(`/drive/${dir}`, true), blocked);
+  }
+  assert.equal(drive.files.has('/drive/own/.mcp-perm'), true);
+  assert.equal(drive.files.has('/drive/deep/x/.mcp-perm'), true);
+  await service.delete('/drive/plain', true);
+  assert.equal(drive.files.has('/drive/plain/f'), false);
+});
+
 test('recursive delete respects stricter rules anywhere inside', async () => {
   for (const strict of [{ delete: 'none' }, { delete: { files: false } }, { delete: { directories: 'empty' } }]) {
     const { service, drive } = setup({
