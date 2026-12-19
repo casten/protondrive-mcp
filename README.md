@@ -1,6 +1,6 @@
-<img src="assets/logo.svg" align="right" width="180" alt="A pug in sunglasses and a suit standing guard in front of a manila folder">
-
 # protondrive-mcp
+
+<img src="assets/logo.svg" align="right" width="180" alt="A pug in sunglasses and a suit standing guard in front of a manila folder">
 
 An [MCP](https://modelcontextprotocol.io) server that lets an agent work with files in Proton Drive,
 limited per folder by `.mcp-perm` files. Unofficial; not affiliated with Proton.
