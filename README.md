@@ -6,8 +6,9 @@ limited per folder by `.mcp-perm` files. Unofficial; not affiliated with Proton.
 It drives the official [Proton Drive CLI](https://proton.me/download/drive/cli/index.html), which
 handles sign-in and encryption. This server never sees your password.
 
-> **Status:** built against the CLI's published source (0.9.0 era) and tested with a stand-in CLI.
-> It has not yet been run against a real Proton account. Try it on a scratch folder first.
+> **Status:** built against the CLI's published source (0.9.0 era). Unit tests use a stand-in CLI.
+> On a real Proton account, listing folders and applying a `.mcp-perm` have been checked. Reading,
+> creating, writing, creating folders and deleting have not. Try those on a scratch folder first.
 
 ## Purpose
 
